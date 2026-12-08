@@ -1,0 +1,65 @@
+# ViT Multi-Head Attention: 8×8 Systolic Array for Q×Kᵀ
+
+[한국어](README.ko.md)
+
+Verilog RTL of an 8×8 output-stationary systolic array that accelerates the Q×Kᵀ
+(attention score) stage of ViT-Base multi-head attention. Term project for the
+"AI Semiconductor Design" course (Sejong University, Fall 2025).
+
+**Team of three. This repository contains only my part: the Stage 2 systolic array core
+and its testbench.** The baseline MHA FSM and the softmax module were written by other
+team members and are not included.
+
+## Why this stage
+
+For ViT-Base (224×224 input → 196 tokens, 768 dims, 12 heads), Q×Kᵀ needs
+196 × 196 × 64 × 12 = 29,503,488 multiply-accumulates. The reference is a single MAC
+doing one of them per cycle.
+
+## Architecture
+
+| Block | Description |
+|---|---|
+| Memory model | Q and K each split into 8 banks so that 8 values per matrix can be read every cycle (a dual-port BRAM gives only 2). 1-cycle registered read. |
+| PE | 16-bit signed MAC with 32-bit accumulator. Output-stationary: the partial sum stays in the PE, Q moves right and K moves down. |
+| Array | 8×8 PEs generated with `generate`. Row *i* / column *i* inputs are skewed by *i* cycles through shift registers. |
+| Tiling | 196×196 score matrix split into 8×8 tiles. Indices ≥ 196 are zero-padded (196 → 200, 25 × 25 tiles per head). |
+| Control FSM | IDLE → COMPUTE (76 cycles per tile) → DRAIN (64 cycles, results serialized) → next tile / head → DONE |
+
+## Results
+
+Simulated with Icarus Verilog (`TOKENS=196, DIM=768, HEADS=12`, 100 MHz clock):
+
+| | Cycles | Speedup vs. 1 MAC |
+|---|---|---|
+| Reference (1 MAC, sequential) | 29,503,488 | 1× |
+| COMPUTE only (counted by `cycle_count`) | 570,000 | **51.76×** |
+| End-to-end including DRAIN | 1,050,000 | 28.1× |
+
+- 7,500 tiles (25 × 25 × 12 heads) × 76 compute cycles = 570,000.
+- DRAIN adds 64 cycles per tile (480,000 in total) because results leave through a
+  single 16-bit output port. Output bandwidth, not compute, limits the end-to-end speedup.
+
+## Run
+
+```bash
+iverilog -g2012 -o sim rtl/stage2_qk_systolic_full.v tb/tb_stage2.v
+vvp -n sim
+```
+
+About 1.5 minutes. The testbench prints the measured cycles and the speedup.
+`out of bounds array access` warnings at compile time come from the unused branch of the
+edge-PE input mux and can be ignored.
+
+## Limitations
+
+- **Only performance (cycle count) is checked.** The memory model is not loaded with
+  data, so the testbench does not compare the scores with a reference model.
+- In a separate check with known data, the scores did not match the expected values. The
+  input window (`k_cnt >= 2`) does not match the 1-cycle memory read latency: the first
+  element (k = 0) of each row is skipped and the data read from address 0 is added at
+  the end. The cycle counts above are not affected. A fix with a self-checking
+  testbench is the next step.
+- `o_data` outputs only the lower 16 bits of the 32-bit accumulator.
+- The testbench's "expected range" message (800k–1.5M cycles) was written for the
+  end-to-end count, so it prints a warning for the 570,000 COMPUTE cycles.
