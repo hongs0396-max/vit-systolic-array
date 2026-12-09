@@ -10,6 +10,14 @@ Verilog RTL of an 8×8 output-stationary systolic array that accelerates the Q×
 and its testbench.** The baseline MHA FSM and the softmax module were written by other
 team members and are not included.
 
+## Background
+
+The project started from the public HLS code of HG-PIPE [1], which the course suggested,
+with the goal of improving it. My part was zero-skipping logic, but the extra branches and
+control overhead made it slower. I shared a per-stage cycle bottleneck analysis with the
+team, and the team then switched to implementing Q×Kᵀ directly as a Verilog systolic
+array. The code here is that new design, not an implementation of the HG-PIPE architecture.
+
 ## Why this stage
 
 For ViT-Base (224×224 input → 196 tokens, 768 dims, 12 heads), Q×Kᵀ needs
@@ -63,3 +71,9 @@ edge-PE input mux and can be ignored.
 - `o_data` outputs only the lower 16 bits of the 32-bit accumulator.
 - The testbench's "expected range" message (800k–1.5M cycles) was written for the
   end-to-end count, so it prints a warning for the 570,000 COMPUTE cycles.
+
+## References
+
+1. Q. Guo, J. Wan, S. Xu, M. Li and Y. Wang, "HG-PIPE: Vision Transformer Acceleration
+   with Hybrid-Grained Pipeline," arXiv:2407.17879, 2024.
+   Code: https://github.com/hguq/HG-PIPE

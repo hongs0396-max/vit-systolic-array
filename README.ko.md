@@ -9,6 +9,14 @@ Systolic Array의 Verilog RTL입니다. 세종대학교 'AI반도체 설계' 텀
 테스트벤치만 있습니다.** 베이스라인 MHA FSM과 Softmax 모듈은 다른 팀원이 작성해서
 포함하지 않았습니다.
 
+## 배경
+
+과정에서 제시된 HG-PIPE [1]의 공개 HLS 코드를 개선하는 방향으로 시작했습니다. 본인은
+Zero-skipping 로직을 맡았는데, 조건 분기와 제어 오버헤드 때문에 오히려 느려졌습니다.
+그래서 구간별 사이클 병목을 분석한 자료를 팀에 공유했고, 이후 팀은 Q×Kᵀ 연산을 Verilog
+Systolic Array로 직접 구현하는 방향으로 바꿨습니다. 이 저장소의 코드는 HG-PIPE 구조를
+구현한 것이 아니라, 방향을 바꾼 뒤 새로 설계한 것입니다.
+
 ## 대상 연산
 
 ViT-Base(224×224 입력 → 토큰 196개, 768차원, 헤드 12개)에서 Q×Kᵀ는
@@ -61,3 +69,9 @@ vvp -n sim
 - `o_data`는 32비트 누산값 중 하위 16비트만 출력합니다.
 - 테스트벤치의 '예상 범위' 메시지(80만~150만 사이클)는 DRAIN 포함 사이클 기준이라,
   COMPUTE 570,000사이클에 대해 경고가 출력됩니다.
+
+## 참고 문헌
+
+1. Q. Guo, J. Wan, S. Xu, M. Li and Y. Wang, "HG-PIPE: Vision Transformer Acceleration
+   with Hybrid-Grained Pipeline," arXiv:2407.17879, 2024.
+   코드: https://github.com/hguq/HG-PIPE
