@@ -59,15 +59,34 @@ About 1.5 minutes. The testbench prints the measured cycles and the speedup.
 `out of bounds array access` warnings at compile time come from the unused branch of the
 edge-PE input mux and can be ignored.
 
+### Checking the scores
+
+`tb/tb_stage2_check.v` compares every score with a golden model (a plain dot-product loop):
+
+```bash
+iverilog -g2012 -s tb_stage2_check -o sim_check rtl/stage2_qk_systolic_full.v tb/tb_stage2_check.v
+vvp -n sim_check
+```
+
+It checks the output values, the 32-bit accumulators, the number of outputs and
+`cycle_count`, over 4 back-to-back runs without a reset (min/max values, random, all
+zeros, small signed values). It prints the index of each mismatch and ends with `PASS` or
+`FAIL`. The default is a small configuration (`TOKENS=20, DIM=32, HEADS=2`) that finishes
+in seconds. For the full size (about 4 minutes, 480,000 outputs per run, all matching):
+
+```bash
+iverilog -g2012 -s tb_stage2_check -Ptb_stage2_check.TOKENS=196 -Ptb_stage2_check.DIM=768 \
+  -Ptb_stage2_check.HEADS=12 -Ptb_stage2_check.RUNS=2 \
+  -o sim_full rtl/stage2_qk_systolic_full.v tb/tb_stage2_check.v
+vvp -n sim_full
+```
+
 ## Limitations
 
-- **Only performance (cycle count) is checked.** The memory model is not loaded with
-  data, so the testbench does not compare the scores with a reference model.
-- In a separate check with known data, the scores did not match the expected values. The
-  input window (`k_cnt >= 2`) does not match the 1-cycle memory read latency: the first
-  element (k = 0) of each row is skipped and the data read from address 0 is added at
-  the end. The cycle counts above are not affected. A fix with a self-checking
-  testbench is the next step.
+- The scores are verified in simulation only (Icarus Verilog; the small configuration also
+  in Verilator).
+- The 32-bit accumulator can overflow: 64 products of full-range 16-bit inputs need up to
+  38 signed bits. The testbench compares the wrapped 32-bit value.
 - `o_data` outputs only the lower 16 bits of the 32-bit accumulator.
 - The testbench's "expected range" message (800k–1.5M cycles) was written for the
   end-to-end count, so it prints a warning for the 570,000 COMPUTE cycles.

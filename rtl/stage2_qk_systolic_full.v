@@ -9,6 +9,7 @@
 module multi_port_mem #(
     parameter DATAW = 16,
     parameter DEPTH = 150528, // 전체 크기 (196 * 768)
+    parameter ROW_LEN = 768,  // 한 행의 원소 수 (DIM)
     parameter FILE_NAME = "none"
 )(
     input wire clk,
@@ -20,7 +21,16 @@ module multi_port_mem #(
 
     // 1. 메모리를 8개로 쪼갭니다 (Banking)
     
-    localparam BANK_DEPTH = DEPTH / 8;
+    // [수정 3] 뱅크 g에는 행 g, g+8, g+16, ... 이 순서대로 들어간다.
+    //          원래 방식(DEPTH/8, addr % BANK_DEPTH)은 서로 다른 행이 같은 칸을 써서 값이 덮였다.
+    localparam BANK_ROWS  = (DEPTH / ROW_LEN + 7) / 8;   // 196행이면 25
+    localparam BANK_DEPTH = BANK_ROWS * ROW_LEN;
+
+    // 전체 주소(행 * ROW_LEN + 열) -> 뱅크 안 주소((행 / 8) * ROW_LEN + 열)
+    function integer bank_addr;
+        input integer addr;
+        bank_addr = (addr / (8 * ROW_LEN)) * ROW_LEN + (addr % ROW_LEN);
+    endfunction
 
     // 2. 8개의 독립적인 메모리 배열 선언 
     reg [DATAW-1:0] mem_0 [0:BANK_DEPTH-1];
@@ -38,14 +48,14 @@ module multi_port_mem #(
     reg [DATAW-1:0] r_q0, r_q1, r_q2, r_q3, r_q4, r_q5, r_q6, r_q7;
 
     always @(posedge clk) begin
-        r_q0 <= mem_0[addr_0 % BANK_DEPTH]; 
-        r_q1 <= mem_1[addr_1 % BANK_DEPTH];
-        r_q2 <= mem_2[addr_2 % BANK_DEPTH];
-        r_q3 <= mem_3[addr_3 % BANK_DEPTH];
-        r_q4 <= mem_4[addr_4 % BANK_DEPTH];
-        r_q5 <= mem_5[addr_5 % BANK_DEPTH];
-        r_q6 <= mem_6[addr_6 % BANK_DEPTH];
-        r_q7 <= mem_7[addr_7 % BANK_DEPTH];
+        r_q0 <= mem_0[bank_addr(addr_0)]; 
+        r_q1 <= mem_1[bank_addr(addr_1)];
+        r_q2 <= mem_2[bank_addr(addr_2)];
+        r_q3 <= mem_3[bank_addr(addr_3)];
+        r_q4 <= mem_4[bank_addr(addr_4)];
+        r_q5 <= mem_5[bank_addr(addr_5)];
+        r_q6 <= mem_6[bank_addr(addr_6)];
+        r_q7 <= mem_7[bank_addr(addr_7)];
     end
 
     assign q_0 = r_q0; assign q_1 = r_q1; 
@@ -114,7 +124,7 @@ module stage2_qk_systolic_full #(
     wire [DATAW-1:0] q_data [0:ARRAY_SIZE-1];
     wire [DATAW-1:0] k_data [0:ARRAY_SIZE-1];
 
-    multi_port_mem #(.DATAW(DATAW), .DEPTH(MEM_DEPTH)) u_mem_q (
+    multi_port_mem #(.DATAW(DATAW), .DEPTH(MEM_DEPTH), .ROW_LEN(DIM)) u_mem_q (
         .clk(clk),
         .addr_0(q_addr[0]), .addr_1(q_addr[1]), .addr_2(q_addr[2]), .addr_3(q_addr[3]),
         .addr_4(q_addr[4]), .addr_5(q_addr[5]), .addr_6(q_addr[6]), .addr_7(q_addr[7]),
@@ -122,7 +132,7 @@ module stage2_qk_systolic_full #(
         .q_4(q_data[4]), .q_5(q_data[5]), .q_6(q_data[6]), .q_7(q_data[7])
     );
 
-    multi_port_mem #(.DATAW(DATAW), .DEPTH(MEM_DEPTH)) u_mem_k (
+    multi_port_mem #(.DATAW(DATAW), .DEPTH(MEM_DEPTH), .ROW_LEN(DIM)) u_mem_k (
         .clk(clk),
         .addr_0(k_addr[0]), .addr_1(k_addr[1]), .addr_2(k_addr[2]), .addr_3(k_addr[3]),
         .addr_4(k_addr[4]), .addr_5(k_addr[5]), .addr_6(k_addr[6]), .addr_7(k_addr[7]),
@@ -231,7 +241,10 @@ module stage2_qk_systolic_full #(
 
                   
                     
-                    if (k_cnt >= 2 && k_cnt < HEAD_DIM + 2) begin 
+                    // (B) Memory Capture
+                    // [수정 1] 주소는 k_cnt에서 바로 나가고 메모리 읽기는 1클럭 걸린다.
+                    //          k_cnt = n일 때 q_data는 n-1번째 원소이므로 1 ~ HEAD_DIM에서 받는다.
+                    if (k_cnt >= 1 && k_cnt < HEAD_DIM + 1) begin 
                         
                         for(i=0; i<ARRAY_SIZE; i=i+1) begin
                            
@@ -269,7 +282,8 @@ module stage2_qk_systolic_full #(
 
                     if(drain_cnt == 63) begin
                         state <= COMPUTE;
-                        o_valid <= 0; 
+                        // [수정 2] 이 클럭에 64번째 값이 o_data에 실리므로 o_valid는 1을 유지한다.
+                        //          다음 클럭에 COMPUTE 또는 DONE이 0으로 내린다.
                         
                         // Next Tile Logic
                         if (tile_c + ARRAY_SIZE < PADDED_TOKENS) begin
