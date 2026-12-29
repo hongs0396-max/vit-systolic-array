@@ -58,14 +58,32 @@ vvp -n sim
 `out of bounds array access` 경고는 가장자리 PE 입력 mux에서 쓰이지 않는 분기 때문이라
 무시해도 됩니다.
 
+### 스코어 값 검증
+
+`tb/tb_stage2_check.v`는 모든 스코어 값을 기준 모델(단순 내적 루프)과 비교합니다.
+
+```bash
+iverilog -g2012 -s tb_stage2_check -o sim_check rtl/stage2_qk_systolic_full.v tb/tb_stage2_check.v
+vvp -n sim_check
+```
+
+출력 값, 32비트 누산값, 출력 개수, `cycle_count`를 확인하며, 리셋 없이 4번 연속 실행합니다
+(최댓값/최솟값, 난수, 전부 0, 작은 음수/양수). 틀린 값은 몇 번째인지 출력하고 마지막에
+`PASS` 또는 `FAIL`을 표시합니다. 기본은 작은 크기(`TOKENS=20, DIM=32, HEADS=2`)라 몇 초면
+끝납니다. 원래 크기는 다음과 같이 실행합니다(약 4분, 실행당 출력 480,000개 모두 일치).
+
+```bash
+iverilog -g2012 -s tb_stage2_check -Ptb_stage2_check.TOKENS=196 -Ptb_stage2_check.DIM=768 \
+  -Ptb_stage2_check.HEADS=12 -Ptb_stage2_check.RUNS=2 \
+  -o sim_full rtl/stage2_qk_systolic_full.v tb/tb_stage2_check.v
+vvp -n sim_full
+```
+
 ## 한계
 
-- **성능(사이클 수)만 검증했습니다.** 메모리 모델에 데이터를 넣지 않아서
-  테스트벤치가 스코어 값을 기준 모델과 비교하지 않습니다.
-- 별도로 데이터를 넣어 확인했을 때 스코어 값이 기댓값과 맞지 않았습니다. 입력 구간
-  (`k_cnt >= 2`)이 메모리 읽기 지연(1사이클)과 맞지 않아, 각 행의 첫 원소(k = 0)가 빠지고
-  주소 0에서 읽은 값이 마지막에 더해집니다. 위의 사이클 수에는 영향이 없습니다.
-  수정과 자가 검증 테스트벤치 추가가 다음 단계입니다.
+- 스코어 값은 시뮬레이션으로만 검증했습니다(Icarus Verilog, 작은 크기는 Verilator도 사용).
+- 32비트 누산기는 오버플로가 날 수 있습니다. 16비트 전 범위 입력의 곱 64개를 더하면 최대
+  signed 38비트가 필요합니다. 테스트벤치는 32비트로 잘린 값끼리 비교합니다.
 - `o_data`는 32비트 누산값 중 하위 16비트만 출력합니다.
 - 테스트벤치의 '예상 범위' 메시지(80만~150만 사이클)는 DRAIN 포함 사이클 기준이라,
   COMPUTE 570,000사이클에 대해 경고가 출력됩니다.
